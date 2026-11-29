@@ -1,0 +1,1069 @@
+import * as THREE from  "three";
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const ctx1 = document.getElementById("side_img").getContext("2d");
+const ctx2 = document.getElementById("front_img").getContext("2d");
+
+const side_up = document.getElementById("side_up");
+const side_b = document.getElementById("side_b");
+const front_up = document.getElementById("front_up");
+const front_b = document.getElementById("front_b");
+
+side_b.addEventListener("click", () => {
+  side_up.click();
+});
+
+front_b.addEventListener("click", () => {
+  front_up.click();
+});
+
+// 背景画像保持用オブジェクト
+window.bgImages = {};
+
+function Fileupload(hand_up, canvas_id, chartInstance) {
+  const file = hand_up.files[0];
+
+  if (!file) {
+    return;
+  }
+
+  if (!file.type.startsWith('image/')) {
+    alert('画像ファイルを選択してください。');
+    hand_up.value = '';
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = function (e) {
+    const img = new Image();
+    img.src = e.target.result;
+    img.onload = () => {
+      bgImages[canvas_id] = img;
+      chartInstance.update();
+    };
+  };
+  reader.readAsDataURL(file);
+}
+
+// ドラッグ移動量計算用の変数
+let dragStartX = 0;
+let dragStartY = 0;
+let activeChart = null;
+
+const finger = {
+  fore: 0,   // 人差し指
+  middle: 1, // 中指
+  third: 2,  // 薬指
+  little: 3, // 小指
+  thumb: 4   // 親指
+};
+
+const datum = 0; // 基準（手首）
+
+const root = 1; // 指の付け根
+const root_start = 0;
+const root_end = 1;
+const roots = 5; // 付け根全体
+
+const first_webspace = 6; // 親指と人差し指の間
+const first_webspace_start = 0;
+const first_webspace_end = 1;
+
+// 指ごとの関節名マッピング（index 0 は共通で手首）
+const jointNamesMap = {
+  fore: ['手首', '付け根', '第二関節', '第一関節', '指先'],
+  middle: ['手首', '付け根', '第二関節', '第一関節', '指先'],
+  third: ['手首', '付け根', '第二関節', '第一関節', '指先'],
+  little: ['手首', '付け根', '第二関節', '第一関節', '指先'],
+  thumb: ['手首', '付け根', 'IP関節', '指先']
+};
+
+// 操作中のイベントから対象の Chart オブジェクト (side_chart または front_chart) を特定する関数
+function getCurrentChart(e) {
+  const targetCanvas = e.target || (e.native && e.native.target);
+  if (targetCanvas) {
+    if (targetCanvas.id === "side_img") return side_chart;
+    if (targetCanvas.id === "front_img") return front_chart;
+  }
+  return null;
+}
+
+const bgLabels = {
+  side_img: '側面',
+  front_img: '正面'
+};
+
+const bgTextPlugin = {
+  id: 'bgText',
+  beforeDatasetsDraw(chart, args, opts) {
+    if (!opts || !opts.text) return;
+    const { ctx, chartArea: { left, right, top, bottom } } = chart;
+
+    ctx.save();
+    ctx.globalAlpha = opts.alpha ?? 0.15;
+    ctx.fillStyle = opts.color ?? '#000';
+    ctx.font = opts.font ?? 'bold 64px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(opts.text, (left + right) / 1.3, (top + bottom) / 8);
+    ctx.restore();
+  }
+};
+
+// 設定生成用の関数（canvas_idを受け取る）
+function createChartConfig(canvas_id) {
+  const getThisChart = () => (canvas_id === "side_img" ? side_chart : front_chart);
+  return {
+    type: 'line',
+    data: {
+      datasets: [
+        {
+          label: '人差し指',
+          data: [
+            { x: 0, y: 0 },
+            { x: -25, y: 75 },
+            { x: -30, y: 95 },
+            { x: -35, y: 115 },
+            { x: -40, y: 135 },
+          ],
+          backgroundColor: 'rgba(255, 99, 132, 0.7)',
+          borderColor: 'rgb(143, 69, 85)',
+          borderWidth: 2,
+          pointRadius: 8,
+          pointHoverRadius: 12,
+        },
+        {
+          label: '中指',
+          data: [
+            { x: 0, y: 0 },
+            { x: -5, y: 80 },
+            { x: -7, y: 105 },
+            { x: -9, y: 130 },
+            { x: -11, y: 155 },
+          ],
+          backgroundColor: 'rgba(255, 224, 99, 0.7)',
+          borderColor: 'rgb(143, 117, 69)',
+          borderWidth: 2,
+          pointRadius: 8,
+          pointHoverRadius: 12,
+        },
+        {
+          label: '薬指',
+          data: [
+            { x: 0, y: 0 },
+            { x: 15, y: 75 },
+            { x: 17, y: 100 },
+            { x: 19, y: 125 },
+            { x: 21, y: 150 },
+          ],
+          backgroundColor: 'rgba(99, 133, 255, 0.7)',
+          borderColor: 'rgb(69, 84, 143)',
+          borderWidth: 2,
+          pointRadius: 8,
+          pointHoverRadius: 12,
+        },
+        {
+          label: '小指',
+          data: [
+            { x: 0, y: 0 },
+            { x: 30, y: 65 },
+            { x: 35, y: 80 },
+            { x: 40, y: 95 },
+            { x: 45, y: 110 }
+          ],
+          backgroundColor: 'rgba(99, 255, 135, 0.7)',
+          borderColor: 'rgb(69, 143, 85)',
+          borderWidth: 2,
+          pointRadius: 8,
+          pointHoverRadius: 12,
+        },
+        {
+          label: '親指',
+          data: [
+            { x: 0, y: 0 },
+            { x: -50, y: 50 },
+            { x: -55, y: 70 },
+            { x: -60, y: 90 },
+          ],
+          backgroundColor: 'rgba(232, 99, 255, 0.7)',
+          borderColor: 'rgb(143, 69, 138)',
+          borderWidth: 2,
+          pointRadius: 8,
+          pointHoverRadius: 12,
+        },
+        {
+          label: '付け根',
+          data: [
+            { x: -25, y: 75 },
+            { x: 30, y: 65 },
+          ],
+          backgroundColor: 'rgba(99, 213, 255, 0.7)',
+          borderColor: 'rgb(69, 131, 143)',
+          borderWidth: 2,
+          pointRadius: 8,
+          pointHoverRadius: 12,
+        },
+        {
+          label: '第一指間腔',
+          data: [
+            { x: -50, y: 50 },
+            { x: -25, y: 75 },
+          ],
+          backgroundColor: 'rgba(99, 230, 255, 0.7)',
+          borderColor: 'rgb(69, 151, 143)',
+          borderWidth: 2,
+          pointRadius: 8,
+          pointHoverRadius: 12,
+        }
+      ]
+    },
+    plugins: [{
+      id: 'customCanvasBackgroundImage',
+      beforeDraw: (chart) => {
+        const img = bgImages[canvas_id];
+        if (img && img.complete) {
+          const { ctx, chartArea } = chart;
+          ctx.save();
+
+          ctx.beginPath();
+          ctx.rect(
+            chartArea.left,
+            chartArea.top,
+            chartArea.right - chartArea.left,
+            chartArea.bottom - chartArea.top
+          );
+          ctx.clip();
+
+          const areaWidth = chartArea.right - chartArea.left;
+          const areaHeight = chartArea.bottom - chartArea.top;
+          const imgAspect = img.width / img.height;
+          const areaAspect = areaWidth / areaHeight;
+
+          let renderWidth, renderHeight;
+
+          if (imgAspect > areaAspect) {
+            renderHeight = areaHeight;
+            renderWidth = areaHeight * imgAspect;
+          } else {
+            renderWidth = areaWidth;
+            renderHeight = areaWidth / imgAspect;
+          }
+
+          const renderX = chartArea.left + (areaWidth - renderWidth) / 2;
+          const renderY = chartArea.top + (areaHeight - renderHeight) / 2;
+
+          ctx.drawImage(img, renderX, renderY, renderWidth, renderHeight);
+          ctx.restore();
+        }
+      }
+    }, bgTextPlugin],
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        x: {
+          type: 'linear',
+          position: 'bottom',
+          min: -100,
+          max: 100,
+          ticks: { stepSize: 10, color: "#323232" },
+          grid: { color: "#aaaaaa" },
+          title: { display: true, text: 'X 軸 (単位)' }
+        },
+        y: {
+          min: 0,
+          max: 200,
+          ticks: { stepSize: 10, color: "#323232" },
+          grid: { color: "#aaaaaa" },
+          title: { display: true, text: 'Y 軸 (単位)' }
+        }
+      },
+      plugins: {
+        legend: {
+          display: false
+        },
+        bgText: {
+          text: bgLabels[canvas_id],
+          alpha: 0.15,
+          color: '#000',
+          font: 'bold 64px sans-serif'
+        },
+        dragData: {
+          round: 1,
+          dragX: true,
+          dragY: true,
+          showTooltip: true,
+
+          onDragStart: function (e, datasetIndex, index, value) {
+            dragStartX = value.x;
+            dragStartY = value.y;
+            activeChart = getThisChart();
+            if (e.target) e.target.style.cursor = 'grabbing';
+          },
+
+          onDrag: function (e, datasetIndex, index, value) {
+            const chart = activeChart;
+            if (!chart) return;
+
+            const xScale = chart.scales.x;
+            const yScale = chart.scales.y;
+            value.x = Math.max(xScale.min, Math.min(xScale.max, value.x));
+            value.y = Math.max(yScale.min, Math.min(yScale.max, value.y));
+
+            const expectedCanvasId = chart === side_chart ? "side_img" : "front_img";
+            const currentCanvas = e.target || (e.native && e.native.target);
+            if (currentCanvas && currentCanvas.id && currentCanvas.id !== expectedCanvasId) {
+              return;
+            }
+
+            const dx = value.x - dragStartX;
+            const dy = value.y - dragStartY;
+
+            if (index === datum && datasetIndex <= 4) {
+              const fingerIndices = [finger.fore, finger.middle, finger.third, finger.little, finger.thumb];
+              fingerIndices.forEach((fIdx) => {
+                const p = chart.data.datasets[fIdx].data[datum];
+                if (p) {
+                  p.x += dx;
+                  p.y += dy;
+                }
+              });
+              dragStartX = value.x;
+              dragStartY = value.y;
+              chart.update('none');
+            }
+
+            if (index === 1 && datasetIndex <= 4) {
+              if (datasetIndex === finger.fore) {
+                const root_s = chart.data.datasets[roots].data[root_start];
+                const first_webspace_e = chart.data.datasets[first_webspace].data[first_webspace_end];
+                if (root_s) { root_s.x += dx; root_s.y += dy; }
+                if (first_webspace_e) { first_webspace_e.x += dx; first_webspace_e.y += dy; }
+              } else if (datasetIndex === finger.little) {
+                const root_e = chart.data.datasets[roots].data[root_end];
+                if (root_e) { root_e.x += dx; root_e.y += dy; }
+              } else if (datasetIndex === finger.thumb) {
+                const first_webspace_s = chart.data.datasets[first_webspace].data[first_webspace_start];
+                if (first_webspace_s) { first_webspace_s.x += dx; first_webspace_s.y += dy; }
+              }
+              dragStartX = value.x;
+              dragStartY = value.y;
+              chart.update('none');
+            }
+
+            if (datasetIndex === roots) {
+              if (index === root_start) {
+                const foreRoot = chart.data.datasets[finger.fore].data[1];
+                const webEnd = chart.data.datasets[first_webspace].data[first_webspace_end];
+                if (foreRoot) { foreRoot.x += dx; foreRoot.y += dy; }
+                if (webEnd) { webEnd.x += dx; webEnd.y += dy; }
+              } else if (index === root_end) {
+                const littleRoot = chart.data.datasets[finger.little].data[1];
+                if (littleRoot) { littleRoot.x += dx; littleRoot.y += dy; }
+              }
+              dragStartX = value.x;
+              dragStartY = value.y;
+              chart.update('none');
+            }
+
+            if (datasetIndex === first_webspace) {
+              if (index === first_webspace_start) {
+                const thumbRoot = chart.data.datasets[finger.thumb].data[1];
+                if (thumbRoot) { thumbRoot.x += dx; thumbRoot.y += dy; }
+              } else if (index === first_webspace_end) {
+                const foreRoot = chart.data.datasets[finger.fore].data[1];
+                const rootStartP = chart.data.datasets[roots].data[root_start];
+                if (foreRoot) { foreRoot.x += dx; foreRoot.y += dy; }
+                if (rootStartP) { rootStartP.x += dx; rootStartP.y += dy; }
+              }
+              dragStartX = value.x;
+              dragStartY = value.y;
+              chart.update('none');
+            }
+          },
+
+          onDragEnd: function (e, datasetIndex, index, value) {
+            if (e.target) e.target.style.cursor = 'default';
+
+            const chart = activeChart;
+            if (!chart) return;
+
+            const expectedCanvasId = chart === side_chart ? "side_img" : "front_img";
+            const currentCanvas = e.target || (e.native && e.native.target);
+            if (currentCanvas && currentCanvas.id && currentCanvas.id !== expectedCanvasId) {
+              return;
+            }
+
+            if (index === datum && datasetIndex <= 4) {
+              const targetX = value.x;
+              const targetY = value.y;
+              const fingerIndices = [finger.fore, finger.middle, finger.third, finger.little, finger.thumb];
+              fingerIndices.forEach((fIdx) => {
+                const p = chart.data.datasets[fIdx].data[datum];
+                if (p) {
+                  p.x = targetX;
+                  p.y = targetY;
+                }
+              });
+              chart.update('none');
+            }
+
+            if (index === 1 && datasetIndex <= 4) {
+              const targetX = value.x;
+              const targetY = value.y;
+              if (datasetIndex === finger.fore) {
+                const root_s = chart.data.datasets[roots].data[root_start];
+                const first_webspace_e = chart.data.datasets[first_webspace].data[first_webspace_end];
+                if (root_s) { root_s.x = targetX; root_s.y = targetY; }
+                if (first_webspace_e) { first_webspace_e.x = targetX; first_webspace_e.y = targetY; }
+              } else if (datasetIndex === finger.little) {
+                const root_e = chart.data.datasets[roots].data[root_end];
+                if (root_e) { root_e.x = targetX; root_e.y = targetY; }
+              } else if (datasetIndex === finger.thumb) {
+                const first_webspace_s = chart.data.datasets[first_webspace].data[first_webspace_start];
+                if (first_webspace_s) { first_webspace_s.x = targetX; first_webspace_s.y = targetY; }
+              }
+              chart.update('none');
+            }
+
+            if (datasetIndex === roots) {
+              const targetX = value.x;
+              const targetY = value.y;
+              if (index === root_start) {
+                const foreRoot = chart.data.datasets[finger.fore].data[1];
+                const webEnd = chart.data.datasets[first_webspace].data[first_webspace_end];
+                if (foreRoot) { foreRoot.x = targetX; foreRoot.y = targetY; }
+                if (webEnd) { webEnd.x = targetX; webEnd.y = targetY; }
+              } else if (index === root_end) {
+                const littleRoot = chart.data.datasets[finger.little].data[1];
+                if (littleRoot) { littleRoot.x = targetX; littleRoot.y = targetY; }
+              }
+              chart.update('none');
+            }
+
+            if (datasetIndex === first_webspace) {
+              const targetX = value.x;
+              const targetY = value.y;
+              if (index === first_webspace_start) {
+                const thumbRoot = chart.data.datasets[finger.thumb].data[1];
+                if (thumbRoot) { thumbRoot.x = targetX; thumbRoot.y = targetY; }
+              } else if (index === first_webspace_end) {
+                const foreRoot = chart.data.datasets[finger.fore].data[1];
+                const rootStartP = chart.data.datasets[roots].data[root_start];
+                if (foreRoot) { foreRoot.x = targetX; foreRoot.y = targetY; }
+                if (rootStartP) { rootStartP.x = targetX; rootStartP.y = targetY; }
+              }
+              chart.update('none');
+            }
+
+            updateCoordList(chart);
+            activeChart = null;
+          },
+
+          onHover: function (e) {
+            if (e.target) e.target.style.cursor = 'grab';
+          }
+        },
+        tooltip: {
+          callbacks: {
+            title: function (context) {
+              const datasetLabel = context[0].dataset.label;
+              const datasetIndex = context[0].datasetIndex;
+              const dataIndex = context[0].dataIndex;
+
+              const fingerKeys = ['fore', 'middle', 'third', 'little', 'thumb'];
+              const key = fingerKeys[datasetIndex];
+
+              if (key && jointNamesMap[key]) {
+                const jointName = jointNamesMap[key][dataIndex] || `点${dataIndex}`;
+                if (dataIndex === datum) return '手首';
+                return `${datasetLabel} (${jointName})`;
+              }
+              return datasetLabel;
+            },
+            label: function (context) {
+              return `位置: (${context.raw.x}, ${context.raw.y})`;
+            }
+          }
+        }
+      }
+    }
+  };
+}
+
+// グラフインスタンス作成
+const side_chart = new Chart(ctx1, createChartConfig("side_img"));
+const front_chart = new Chart(ctx2, createChartConfig("front_img"));
+
+// チャートの外に出たときに安全にドラッグを終了させる
+[ctx1.canvas, ctx2.canvas].forEach(canvas => {
+  canvas.addEventListener('pointerdown', (e) => {
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  canvas.addEventListener('pointerleave', (e) => {
+    try {
+      if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    } catch (err) {}
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    try {
+      if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    } catch (err) {}
+  });
+});
+
+// イベントリスナー登録
+side_up.addEventListener("change", () => {
+  Fileupload(side_up, "side_img", side_chart);
+});
+
+front_up.addEventListener("change", () => {
+  Fileupload(front_up, "front_img", front_chart);
+});
+
+function getFingerCoord(targetChart) {
+  const chartInstance = targetChart || side_chart;
+  const datasets = chartInstance.data.datasets;
+  return {
+    fore: datasets[finger.fore].data,
+    middle: datasets[finger.middle].data,
+    third: datasets[finger.third].data,
+    little: datasets[finger.little].data,
+    thumb: datasets[finger.thumb].data,
+  };
+}
+
+function updateCoordList(targetChart) {
+  const table_body = document.getElementById('coord_table_body');
+  if (!table_body) return;
+
+  const coord = getFingerCoord(targetChart);
+  table_body.innerHTML = '';
+
+  const fingers = [
+    { key: 'fore', name: '人差し指', points: coord.fore },
+    { key: 'middle', name: '中指', points: coord.middle },
+    { key: 'third', name: '薬指', points: coord.third },
+    { key: 'little', name: '小指', points: coord.little },
+    { key: 'thumb', name: '親指', points: coord.thumb }
+  ];
+
+  fingers.forEach(fingerItem => {
+    const names = jointNamesMap[fingerItem.key];
+    fingerItem.points.forEach((point, index) => {
+      const row = document.createElement('tr');
+      const pointLabel = (names && names[index]) ? names[index] : `P${index}`;
+      const displayName = (index === datum) ? '-' : fingerItem.name;
+      row.innerHTML = `
+        <td>${displayName}</td>
+        <td>${pointLabel}</td>
+        <td>${point.x}</td>
+        <td>${point.y}</td>
+      `;
+      table_body.appendChild(row);
+    });
+  });
+}
+
+////// 【遠近・スケール補正ロジック】 /////////////////////////////////////
+
+// 仮想焦点距離（パースの強さ。必要に応じて300〜800の間で調整してください）
+const FOCAL_LENGTH = 1000;
+
+/**
+ * 正面と側面の座標データを受け取り、
+ * 1. 手首〜中指付け根を基準（100）とした全体スケールの正規化
+ * 2. 奥行き（Z座標）の差による遠近の拡大縮小（パース）の逆補正
+ * を行った補正済み座標を返す関数
+ */
+function getPerspectiveCorrectedData() {
+  const fDatasets = front_chart.data.datasets;
+  const sDatasets = side_chart.data.datasets;
+
+  const fWrist = fDatasets[finger.middle].data[0];
+  const fMidRoot = fDatasets[finger.middle].data[1];
+  const sWrist = sDatasets[finger.middle].data[0];
+  const sMidRoot = sDatasets[finger.middle].data[1];
+
+  const fBaseLen = Math.hypot(fMidRoot.x - fWrist.x, fMidRoot.y - fWrist.y);
+  const sBaseLen = Math.hypot(sMidRoot.x - sWrist.x, sMidRoot.y - sWrist.y);
+
+  const fScale = fBaseLen > 0 ? (100 / fBaseLen) : 1;
+  const sScale = sBaseLen > 0 ? (100 / sBaseLen) : 1;
+
+  // 手首を原点(0,0)に平行移動しつつスケールを統一
+  const normFront = fDatasets.map(ds => ds.data.map(p => ({
+    x: (p.x - fWrist.x) * fScale,
+    y: (p.y - fWrist.y) * fScale
+  })));
+
+  const normSide = sDatasets.map(ds => ds.data.map(p => ({
+    x: (p.x - sWrist.x) * sScale,
+    y: (p.y - sWrist.y) * sScale
+  })));
+
+  const correctedFront = [];
+  const correctedSide = [];
+
+  for (let dsIdx = 0; dsIdx < fDatasets.length; dsIdx++) {
+    correctedFront[dsIdx] = [];
+    correctedSide[dsIdx] = [];
+    const len = normFront[dsIdx].length;
+
+    for (let i = 0; i < len; i++) {
+      const fp = normFront[dsIdx][i];
+      const sp = normSide[dsIdx][i] || { x: 0, y: fp.y };
+
+      // 相互のX座標を奥行き（Z）と見なし、遠近によるサイズ変化を割り戻す
+      const perspectiveFactorFront = Math.max(0.4, 1 - (sp.x / FOCAL_LENGTH));
+      const perspectiveFactorSide  = Math.max(0.4, 1 - (fp.x / FOCAL_LENGTH));
+
+      correctedFront[dsIdx][i] = {
+        x: fp.x * perspectiveFactorFront,
+        y: fp.y * perspectiveFactorFront
+      };
+
+      correctedSide[dsIdx][i] = {
+        x: sp.x * perspectiveFactorSide,
+        y: sp.y * perspectiveFactorSide
+      };
+    }
+  }
+
+  return { front: correctedFront, side: correctedSide };
+}
+
+////// 表の部分 /////////////////////////////////////
+
+const collect_length = {
+  joint: {
+    fore: { t_s: 30, s_f: 34, f_t: 39 },
+    middle: { t_s: 36, s_f: 39, f_t: 39 },
+    third: { t_s: 29, s_f: 37, f_t: 34 },
+    little: { t_s: 30, s_f: 30, f_t: 28 },
+    thumb: { s_f: 48, f_t: 48 }
+  },
+  root: { f_l: 100, t_f: 80, d_m: 145, d_t: 92 }
+};
+
+// 補正された正面・側面座標から正確な3D距離を計算する関数
+function getDist(fp1, fp2, sp1, sp2) {
+  if (!fp1 || !fp2 || !sp1 || !sp2) return 0;
+  const dx = sp1.x - sp2.x; // 奥行き方向の差
+  const dz = fp1.x - fp2.x; // 左右方向の差
+  const dy = ((fp1.y - fp2.y) + (sp1.y - sp2.y)) / 2; // 高さの平均
+  return Math.hypot(dx, dy, dz);
+}
+
+const button_click_event = document.getElementById('feed_b');
+
+//フィードバックボタン感知
+if (button_click_event) {
+  button_click_event.addEventListener('click', () => {
+    if (typeof side_chart === 'undefined' || !side_chart.data) {
+      console.error("グラフのインスタンスが見つかりません。");
+      return;
+    }
+
+    // 遠近・スケール補正済みのデータを取得して計算に利用
+    const { front: cFront, side: cSide } = getPerspectiveCorrectedData();
+
+    const front_fore = cFront[0];
+    const front_middle = cFront[1];
+    const front_third = cFront[2];
+    const front_little = cFront[3];
+    const front_thumb = cFront[4];
+    const front_webspace = cFront[6];
+
+    const side_fore = cSide[0];
+    const side_middle = cSide[1];
+    const side_third = cSide[2];
+    const side_little = cSide[3];
+    const side_thumb = cSide[4];
+    const side_webspace = cSide[6];
+
+    const length = {
+      fore: {
+        third_second: getDist(front_fore[1], front_fore[2], side_fore[1], side_fore[2]),
+        second_first: getDist(front_fore[2], front_fore[3], side_fore[2], side_fore[3]),
+        first_tip:    getDist(front_fore[3], front_fore[4], side_fore[3], side_fore[4])
+      },
+      middle: {
+        third_second: getDist(front_middle[1], front_middle[2], side_middle[1], side_middle[2]),
+        second_first: getDist(front_middle[2], front_middle[3], side_middle[2], side_middle[3]),
+        first_tip:    getDist(front_middle[3], front_middle[4], side_middle[3], side_middle[4])
+      },
+      third: {
+        third_second: getDist(front_third[1], front_third[2], side_third[1], side_third[2]),
+        second_first: getDist(front_third[2], front_third[3], side_third[2], side_third[3]),
+        first_tip:    getDist(front_third[3], front_third[4], side_third[3], side_third[4])
+      },
+      little: {
+        third_second: getDist(front_little[1], front_little[2], side_little[1], side_little[2]),
+        second_first: getDist(front_little[2], front_little[3], side_little[2], side_little[3]),
+        first_tip:    getDist(front_little[3], front_little[4], side_little[3], side_little[4])
+      },
+      thumb: {
+        second_first: getDist(front_thumb[1], front_thumb[2], side_thumb[1], side_thumb[2]),
+        first_tip:    getDist(front_thumb[2], front_thumb[3], side_thumb[2], side_thumb[3])
+      },
+      root: {
+        fore_little:    getDist(front_fore[1], front_little[1], side_fore[1], side_little[1]),            // 人差し指付け根、小指付け根
+        thumb_fore:     getDist(front_webspace[0], front_webspace[1], side_webspace[0], side_webspace[1]), // 第一指間腔
+        datum_middle_r: getDist(front_middle[0], front_middle[1], side_middle[0], side_middle[1]),        // 手首～中指付け根
+        datum_middle_t: getDist(front_middle[0], front_middle[1], side_middle[0], side_middle[1])+getDist(front_middle[1], front_middle[2], side_middle[1], side_middle[2])+getDist(front_middle[2], front_middle[3], side_middle[2], side_middle[3])+getDist(front_middle[3], front_middle[4], side_middle[3], side_middle[4]),        // 手首～中指先端
+        datum_thumb:    getDist(front_thumb[0], front_thumb[1], side_thumb[0], side_thumb[1])              // 手首、親指付け根
+      }
+    };
+
+    // タブごとの基準値（standard）設定
+    const tabStandards = [
+      { tabSelector: '#menu_l', standard: length.root.fore_little },    // 人差し指～小指の付け根基準
+      { tabSelector: '#menu_c', standard: length.root.datum_middle_t }, // 手首～中指先端基準
+      { tabSelector: '#menu_r', standard: length.root.datum_middle_r }  // 手首～中指付け根基準
+    ];
+
+    function getColl(len, standard) {
+      if (!standard) return 0;
+      return Math.round((len / standard) * 1000) / 10;       
+    }
+
+    function getDiff(len, std, standard) {
+      return Math.round((getColl(len, standard) - std) * 10) / 10;
+    }
+
+    const t_name_l = {
+      finger: { fore: '人差し指', middle: '中指' },
+      joint: {
+        third_second: '第三～第二関節',
+        second_first: '第二～第一関節',
+        first_tip: '第一関節～先端'
+      }
+    };
+
+    const t_name_c = {
+      finger: { third: '薬指', little: '小指' },
+      joint: {
+        third_second: '第三～第二関節',
+        second_first: '第二～第一関節',
+        first_tip: '第一関節～先端'
+      }
+    };
+
+    const t_name_r = {
+      part: { thumb: '親指' },
+      joint: {
+        second_first: '第二～第一関節',
+        first_tip: '第一関節～先端'
+      },
+      root: {
+        datum_middle: '手首～中指付け根',
+        datum_thumb: '手首～親指付け根',
+        thumb_fore: '親指～人差し指付け根',
+        fore_little: '人差し指～小指付け根',
+      }
+    };
+
+    const j_keys_lc = [
+      ['third_second', 't_s'],
+      ['second_first', 's_f'],
+      ['first_tip',    'f_t']
+    ];
+
+    function renderTablesForTab(tabSelector, standard) {
+      const tabRoot = document.querySelector(tabSelector);
+      if (!tabRoot) return;
+
+      const make_t_l = (finger) => `
+        <tr>
+          <td>${t_name_l.finger[finger]}</td>
+          <td class="empty"></td>
+          <td class="empty"></td>
+        </tr>
+        ${j_keys_lc.map(([long, short]) => `
+        <tr>
+          <td>${t_name_l.joint[long]}</td>
+          <td>${getDiff(length[finger][long], collect_length.joint[finger][short], standard)}</td>
+          <td>${collect_length.joint[finger][short]}</td>
+        </tr>`).join('')}`;
+
+      const table_l = tabRoot.querySelector('.coord_table_l');
+      if (table_l) {
+        table_l.innerHTML = ['fore', 'middle'].map(make_t_l).join('');
+      }
+
+      const make_t_c = (finger) => `
+        <tr>
+          <td>${t_name_c.finger[finger]}</td>
+          <td class="empty"></td>
+          <td class="empty"></td>
+        </tr>
+        ${j_keys_lc.map(([long, short]) => `
+        <tr>
+          <td>${t_name_c.joint[long]}</td>
+          <td>${getDiff(length[finger][long], collect_length.joint[finger][short], standard)}</td>
+          <td>${collect_length.joint[finger][short]}</td>
+        </tr>`).join('')}`;
+
+      const table_c = tabRoot.querySelector('.coord_table_c');
+      if (table_c) {
+        table_c.innerHTML = ['third', 'little'].map(make_t_c).join('');
+      }
+
+      const table_r = tabRoot.querySelector('.coord_table_r');
+      if (table_r) {
+        table_r.innerHTML = `
+          <tr>
+            <td>${t_name_r.part.thumb}</td>
+            <td class="empty"></td>
+            <td class="empty"></td>
+          </tr>
+          <tr>
+            <td>${t_name_r.joint.second_first}</td>
+            <td>${getDiff(length.thumb.second_first, collect_length.joint.thumb.s_f, standard)}</td>
+            <td>${collect_length.joint.thumb.s_f}</td>
+          </tr>
+          <tr>
+            <td>${t_name_r.joint.first_tip}</td>
+            <td>${getDiff(length.thumb.first_tip, collect_length.joint.thumb.f_t, standard)}</td>
+            <td>${collect_length.joint.thumb.f_t}</td>
+          </tr>
+          <tr>
+            <td>その他</td>
+            <td class="empty"></td>
+            <td class="empty"></td>
+          </tr>
+          <tr>
+            <td>${t_name_r.root.datum_middle}</td>
+            <td>${getDiff(length.root.datum_middle_r, collect_length.root.d_m, standard)}</td>
+            <td>${collect_length.root.d_m}</td>
+          </tr>
+          <tr>
+            <td>${t_name_r.root.datum_thumb}</td>
+            <td>${getDiff(length.root.datum_thumb, collect_length.root.d_t, standard)}</td>
+            <td>${collect_length.root.d_t}</td>
+          </tr>
+          <tr>
+            <td>${t_name_r.root.thumb_fore}</td>
+            <td>${getDiff(length.root.thumb_fore, collect_length.root.t_f, standard)}</td>
+            <td>${collect_length.root.t_f}</td>
+          </tr>
+          <tr>
+            <td>${t_name_r.root.fore_little}</td>
+            <td>${getDiff(length.root.fore_little, collect_length.root.f_l, standard)}</td>
+            <td>${collect_length.root.f_l}</td>
+          </tr>
+        `;
+      }
+    }
+
+    tabStandards.forEach(({ tabSelector, standard }) => {
+      renderTablesForTab(tabSelector, standard);
+    });
+
+    // 3D表示も補正後の座標で更新
+    update3DHand();
+  });
+}
+
+///////3D手の部分 (座標合成・メッシュ描画)/////////////////////////////////////
+
+const handCanvas1 = document.getElementById('handCanvas1');
+const handCanvas2 = document.getElementById('handCanvas2');
+
+const scene1 = new THREE.Scene();
+const camera1 = new THREE.PerspectiveCamera(45, handCanvas1.clientWidth / handCanvas1.clientHeight, 0.1, 1000);
+camera1.position.set(0, 50, 250);
+
+const renderer1 = new THREE.WebGLRenderer({ canvas: handCanvas1, alpha: true, antialias: true });
+renderer1.setSize(handCanvas1.clientWidth, handCanvas1.clientHeight, false);
+renderer1.setPixelRatio(window.devicePixelRatio);
+
+const scene2 = new THREE.Scene();
+const camera2 = new THREE.PerspectiveCamera(45, handCanvas2.clientWidth / handCanvas2.clientHeight, 0.1, 1000);
+camera2.position.set(0, 50, 250);
+
+const renderer2 = new THREE.WebGLRenderer({ canvas: handCanvas2, alpha: true, antialias: true });
+renderer2.setSize(handCanvas2.clientWidth, handCanvas2.clientHeight, false);
+renderer2.setPixelRatio(window.devicePixelRatio);
+
+[scene1, scene2].forEach(scene => {
+  scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+  const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+  dirLight.position.set(100, 100, 100);
+  scene.add(dirLight);
+});
+
+const control1 = new OrbitControls(camera1, renderer1.domElement);
+const control2 = new OrbitControls(camera2, renderer2.domElement);
+control1.enableDamping = false;
+control2.enableDamping = false;
+
+control1.target.set(0, 80, 0);
+control2.target.set(0, 80, 0);
+
+const handGroup1 = new THREE.Group();
+const handGroup2 = new THREE.Group();
+scene1.add(handGroup1);
+scene2.add(handGroup2);
+
+function createBone(p1, p2) {
+  const distance = p1.distanceTo(p2);
+  if (distance === 0) return new THREE.Group();
+
+  const cylinderGeo = new THREE.CylinderGeometry(2.0, 2.0, distance, 8);
+  const cylinderMat = new THREE.MeshLambertMaterial({ color: 0x00ffcc, wireframe: false });
+  const cylinder = new THREE.Mesh(cylinderGeo, cylinderMat);
+
+  const midPoint = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
+  cylinder.position.copy(midPoint);
+
+  const dir = new THREE.Vector3().subVectors(p2, p1).normalize();
+  cylinder.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+
+  return cylinder;
+}
+
+const connections = [
+  { f: 0, p1: 0, p2: 1 }, { f: 0, p1: 1, p2: 2 }, { f: 0, p1: 2, p2: 3 }, { f: 0, p1: 3, p2: 4 },
+  { f: 1, p1: 0, p2: 1 }, { f: 1, p1: 1, p2: 2 }, { f: 1, p1: 2, p2: 3 }, { f: 1, p1: 3, p2: 4 },
+  { f: 2, p1: 0, p2: 1 }, { f: 2, p1: 1, p2: 2 }, { f: 2, p1: 2, p2: 3 }, { f: 2, p1: 3, p2: 4 },
+  { f: 3, p1: 0, p2: 1 }, { f: 3, p1: 1, p2: 2 }, { f: 3, p1: 2, p2: 3 }, { f: 3, p1: 3, p2: 4 },
+  { f: 4, p1: 0, p2: 1 }, { f: 4, p1: 1, p2: 2 }, { f: 4, p1: 2, p2: 3 }
+];
+
+export function update3DHand() {
+  while (handGroup1.children.length > 0) handGroup1.remove(handGroup1.children[0]);
+  while (handGroup2.children.length > 0) handGroup2.remove(handGroup2.children[0]);
+
+  // 3D表示でも補正済みの座標を使用
+  const { front: cFront, side: cSide } = getPerspectiveCorrectedData();
+
+  const sphereGeo = new THREE.SphereGeometry(2.5, 16, 16);
+  const sphereMat = new THREE.MeshLambertMaterial({ color: 0xff0055, wireframe: true });
+
+  const joints3D_1 = [[], [], [], [], []];
+  const joints3D_2 = [[], [], [], [], []];
+
+  for (let f = 0; f < 5; f++) {
+    const sidePoints = cSide[f];
+    const frontPoints = cFront[f];
+
+    for (let i = 0; i < sidePoints.length; i++) {
+      const sP = sidePoints[i];
+      const fP = frontPoints[i] || { x: 0, y: sP.y };
+
+      const pos1 = new THREE.Vector3(sP.x, sP.y, fP.x);
+      joints3D_1[f][i] = pos1;
+
+      const sphere1 = new THREE.Mesh(sphereGeo, sphereMat);
+      sphere1.position.copy(pos1);
+      handGroup1.add(sphere1);
+
+      const pos2 = new THREE.Vector3(sP.x, fP.y, fP.x);
+      joints3D_2[f][i] = pos2;
+
+      const sphere2 = new THREE.Mesh(sphereGeo, sphereMat);
+      sphere2.position.copy(pos2);
+      handGroup2.add(sphere2);
+    }
+  }
+
+  connections.forEach(conn => {
+    const p1_1 = joints3D_1[conn.f][conn.p1];
+    const p2_1 = joints3D_1[conn.f][conn.p2];
+    if (p1_1 && p2_1) {
+      handGroup1.add(createBone(p1_1, p2_1));
+    }
+
+    const p1_2 = joints3D_2[conn.f][conn.p1];
+    const p2_2 = joints3D_2[conn.f][conn.p2];
+    if (p1_2 && p2_2) {
+      handGroup2.add(createBone(p1_2, p2_2));
+    }
+  });
+
+  const palmConnections = [
+    { f1: 0, p1: 1, f2: 1, p2: 1 },
+    { f1: 1, p1: 1, f2: 2, p2: 1 },
+    { f1: 2, p1: 1, f2: 3, p2: 1 }
+  ];
+
+  palmConnections.forEach(conn => {
+    const p1_1 = joints3D_1[conn.f1][conn.p1];
+    const p2_1 = joints3D_1[conn.f2][conn.p2];
+    if (p1_1 && p2_1) {
+      handGroup1.add(createBone(p1_1, p2_1));
+    }
+
+    const p1_2 = joints3D_2[conn.f1][conn.p1];
+    const p2_2 = joints3D_2[conn.f2][conn.p2];
+    if (p1_2 && p2_2) {
+      handGroup2.add(createBone(p1_2, p2_2));
+    }
+  });
+}
+
+window.update3DHand = update3DHand;
+
+[side_chart, front_chart].forEach(chart => {
+  const configOnDragEnd = chart.options.plugins.dragData.onDragEnd;
+  chart.options.plugins.dragData.onDragEnd = function (e, datasetIndex, index, value) {
+    if (configOnDragEnd) configOnDragEnd(e, datasetIndex, index, value);
+    update3DHand();
+  };
+});
+
+update3DHand();
+
+function animate() {
+  requestAnimationFrame(animate);
+  control1.update();
+  control2.update();
+
+  renderer1.render(scene1, camera1);
+  renderer2.render(scene2, camera2);
+}
+
+animate();
+
+const Overlay = document.getElementById("select_model_c");
+document.getElementById("select_b").addEventListener("click", () => {
+  Overlay.classList.remove("hidden");
+});
+
+document.getElementById("closebutton").addEventListener("click", () => {
+  Overlay.classList.add("close();");
+  Overlay.close();
+});
+
+// ==========================================
+// 左右反転ボタンの処理
+// ==========================================
+const sideRevBtn = document.getElementById("side_rev");
+const frontRevBtn = document.getElementById("front_rev");
+
+function reverseChartX(chart) {
+  if (!chart || !chart.data) return;
+
+  chart.data.datasets.forEach(dataset => {
+    dataset.data.forEach(p => {
+      p.x = -p.x;
+    });
+  });
+
+  chart.update();
+  update3DHand();
+}
+
+if (sideRevBtn) {
+  sideRevBtn.addEventListener("click", () => {
+    reverseChartX(side_chart);
+  });
+}
+
+if (frontRevBtn) {
+  frontRevBtn.addEventListener("click", () => {
+    reverseChartX(front_chart);
+  });
+}
