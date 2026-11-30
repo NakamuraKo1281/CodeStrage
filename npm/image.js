@@ -610,11 +610,11 @@ function updateCoordList(targetChart) {
 
 const collect_length = {
   joint: {
-    fore: { t_s: 38, s_f: 38, f_t: 38 },
-    middle: { t_s: 38, s_f: 38, f_t: 38 },
-    third: { t_s: 38, s_f: 38, f_t: 38 },
-    little: { t_s: 28, s_f: 28, f_t: 28 },
-    thumb: { s_f: 43, f_t: 43 }
+    fore: { t_s: 30, s_f: 34, f_t: 39 },
+    middle: { t_s: 36, s_f: 39, f_t: 39 },
+    third: { t_s: 29, s_f: 37, f_t: 34 },
+    little: { t_s: 30, s_f: 30, f_t: 28 },
+    thumb: { s_f: 48, f_t: 48 }
   },
   root: { f_l: 100, t_f: 80, d_m: 145, d_t: 92 }
 };
@@ -877,8 +877,8 @@ function createBone(p1, p2) {
   const distance = p1.distanceTo(p2);
   if (distance === 0) return new THREE.Group();
 
-  const cylinderGeo = new THREE.CylinderGeometry(1.5, 1.5, distance, 8);
-  const cylinderMat = new THREE.MeshLambertMaterial({ color: 0x00ffcc, wireframe: true });
+  const cylinderGeo = new THREE.CylinderGeometry(2.0, 2.0, distance, 8);
+  const cylinderMat = new THREE.MeshLambertMaterial({ color: 0x00ffcc, wireframe: false });
   const cylinder = new THREE.Mesh(cylinderGeo, cylinderMat);
 
   const midPoint = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
@@ -905,8 +905,8 @@ function update3DHand() {
   const sideDatasets = side_chart.data.datasets;
   const frontDatasets = front_chart.data.datasets;
 
-  const sphereGeo = new THREE.SphereGeometry(2.5, 16, 16);
-  const sphereMat = new THREE.MeshLambertMaterial({ color: 0xff0055, wireframe: true });
+  const sphereGeo = new THREE.SphereGeometry(3.0, 16, 16);
+  const sphereMat = new THREE.MeshLambertMaterial({ color: 0xff0055, wireframe: false });
 
   const joints3D_1 = [[], [], [], [], []];
   const joints3D_2 = [[], [], [], [], []];
@@ -968,7 +968,36 @@ function update3DHand() {
       handGroup2.add(createBone(p1_2, p2_2));
     }
   });
+
+  const extraConnections = [
+    { datasetIndex: 6, p1: 0, p2: 1 }  // 第一指間腔（親指付け根 ～ 人差し指付け根）
+  ];
+
+  extraConnections.forEach(conn => {
+    const sidePoints = sideDatasets[conn.datasetIndex].data;
+    const frontPoints = frontDatasets[conn.datasetIndex].data;
+
+    const sP1 = sidePoints[conn.p1];
+    const fP1 = frontPoints[conn.p1] || { x: 0, y: sP1.y };
+    const p1_1 = new THREE.Vector3(sP1.x, sP1.y, fP1.x);
+
+    const sP2 = sidePoints[conn.p2];
+    const fP2 = frontPoints[conn.p2] || { x: 0, y: sP2.y };
+    const p2_1 = new THREE.Vector3(sP2.x, sP2.y, fP2.x);
+
+    if (p1_1 && p2_1) {
+      handGroup1.add(createBone(p1_1, p2_1));
+    }
+
+    const p1_2 = new THREE.Vector3(sP1.x, fP1.y, fP1.x);
+    const p2_2 = new THREE.Vector3(sP2.x, fP2.y, fP2.x);
+    if (p1_2 && p2_2) {
+      handGroup2.add(createBone(p1_2, p2_2));
+    }
+  });
 }
+
+
 
 [side_chart, front_chart].forEach(chart => {
   const configOnDragEnd = chart.options.plugins.dragData.onDragEnd;
