@@ -608,15 +608,41 @@ function updateCoordList(targetChart) {
 
 //////表の部分/////////////////////////////////////
 
-const collect_length = {
-  joint: {
-    fore: { t_s: 30, s_f: 34, f_t: 39 },
-    middle: { t_s: 36, s_f: 39, f_t: 39 },
-    third: { t_s: 29, s_f: 37, f_t: 34 },
-    little: { t_s: 30, s_f: 30, f_t: 28 },
-    thumb: { s_f: 48, f_t: 48 }
+// 基準ごとの理想値データセット
+const collect_length_map = {
+  // 1. 人差し指～小指の付け根基準 (#menu_l)
+  fore_little: {
+    joint: {
+      fore: { t_s: 39, s_f: 34, f_t: 30 },
+      middle: { t_s: 39, s_f: 39, f_t: 36 },
+      third: { t_s: 34, s_f: 37, f_t: 29 },
+      little: { t_s: 28, s_f: 30, f_t: 30 },
+      thumb: { s_f: 48, f_t: 48 }
+    },
+    root: { f_l: 100, t_f: 89, d_m: 145, d_t: 92 }
   },
-  root: { f_l: 100, t_f: 80, d_m: 145, d_t: 92 }
+  // 2. 手首～中指先端基準 (#menu_c)
+  datum_middle_t: {
+    joint: {
+      fore: { t_s: 11.6, s_f: 13.1, f_t: 15.1 },
+      middle: { t_s: 13.9, s_f: 15.1, f_t: 15.1 },
+      third: { t_s: 11.2, s_f: 14.3, f_t: 13.1 },
+      little: { t_s: 11.6, s_f: 11.6, f_t: 10.8 },
+      thumb: { s_f: 18.5, f_t: 18.5 }
+    },
+    root: { f_l: 38.6, t_f: 30.9, d_m: 56.0, d_t: 35.5 }
+  },
+  // 3. 手首～中指付け根基準 (#menu_r)
+  datum_middle_r: {
+    joint: {
+      fore: { t_s: 20.7, s_f: 23.4, f_t: 26.9 },
+      middle: { t_s: 24.8, s_f: 26.9, f_t: 26.9 },
+      third: { t_s: 20.0, s_f: 25.5, f_t: 23.4 },
+      little: { t_s: 20.7, s_f: 20.7, f_t: 19.3 },
+      thumb: { s_f: 33.1, f_t: 33.1 }
+    },
+    root: { f_l: 69.0, t_f: 55.2, d_m: 100.0, d_t: 63.4 }
+  }
 };
 
 function getDist(p1, p2, p3, p4) {
@@ -685,11 +711,23 @@ if (button_click_event) {
       }
     };
 
-    // タブごとの基準値（standard）設定
+    // タブごとの基準値（standard）と対応する idealData（collect_length）設定
     const tabStandards = [
-      { tabSelector: '#menu_l', standard: length.root.fore_little },    // 人差し指～小指の付け根基準
-      { tabSelector: '#menu_c', standard: length.root.datum_middle_t }, // 手首～中指先端基準
-      { tabSelector: '#menu_r', standard: length.root.datum_middle_r }  // 手首～中指付け根基準
+      { 
+        tabSelector: '#menu_l', 
+        standard: length.root.fore_little, 
+        collect: collect_length_map.fore_little 
+      },
+      { 
+        tabSelector: '#menu_c', 
+        standard: length.root.datum_middle_t, 
+        collect: collect_length_map.datum_middle_t 
+      },
+      { 
+        tabSelector: '#menu_r', 
+        standard: length.root.datum_middle_r, 
+        collect: collect_length_map.datum_middle_r 
+      }
     ];
 
     function getColl(len, standard) {
@@ -739,7 +777,7 @@ if (button_click_event) {
       ['first_tip',    'f_t']
     ];
 
-    function renderTablesForTab(tabSelector, standard) {
+    function renderTablesForTab(tabSelector, standard, collect_length) {
       const tabRoot = document.querySelector(tabSelector);
       if (!tabRoot) return;
 
@@ -826,8 +864,8 @@ if (button_click_event) {
       }
     }
 
-    tabStandards.forEach(({ tabSelector, standard }) => {
-      renderTablesForTab(tabSelector, standard);
+    tabStandards.forEach(({ tabSelector, standard, collect }) => {
+      renderTablesForTab(tabSelector, standard, collect);
     });
   });
 }
@@ -996,8 +1034,6 @@ function update3DHand() {
     }
   });
 }
-
-
 
 [side_chart, front_chart].forEach(chart => {
   const configOnDragEnd = chart.options.plugins.dragData.onDragEnd;
