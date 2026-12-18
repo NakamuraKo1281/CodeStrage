@@ -179,15 +179,22 @@ th, td {
 th {
   background: #000;
 }
-
-td {
-  background: #fff;
+td{
+  background-color: #FFF;
+}
+/* 数値が表示されている「長さ」セル（1ブロック）だけの背景色 */
+td.val-plus {
+  background-color: #ffd6d6;
 }
 
-td:not(.empty):hover {
+td.val-minus {
+  background-color: #d6eaff;
+}
+
+/* 色付きセルがホバーで変わらないようにする */
+td:not(.empty):not(.val-plus):not(.val-minus):hover {
   background: #f5f5f5;
 }
-
 .sticky {
   position: sticky;
   top: 0;
